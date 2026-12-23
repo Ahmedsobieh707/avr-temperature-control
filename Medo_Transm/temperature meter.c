@@ -1,80 +1,56 @@
-
-
+#ifndef F_CPU
+#define F_CPU 16000000UL
+#endif
 #include <avr/io.h>
+#include <stdint.h>
+#include <util/delay.h>
 #include "ADC_driver.h"
 
-char read_val;
-unsigned short temperatue;
+/* 0..99 are valid display values. 0xff signals an out-of-range input. */
+#define INVALID_TEMPERATURE 0xff
+#define SEGMENT_DASH 0x40
 
+static const uint8_t segments[10] = {
+    0x3f, 0x06, 0x5b, 0x4f, 0x66, 0x6d, 0x7d, 0x07, 0x7f, 0x6f
+};
 
-void UART_init(unsigned long  baud_rate)
+static void UART_init(uint32_t baud_rate)
 {
-	unsigned short  ubrr_value = 0;
-
-	UCSRA = (1<<U2X);
-
-	UCSRB = (1<<RXEN) | (1<<TXEN);
-
-
-	UCSRC = (1<<URSEL) | (1<<UCSZ0) | (1<<UCSZ1);
-
-	/* Calculate the UBRR register value */
-	ubrr_value = (unsigned short )(((F_CPU / (baud_rate * 8UL))) - 1);
-
-	/* First 8 bits from the BAUD_PRESCALE inside UBRRL and last 4 bits in UBRRH*/
-	UBRRH = ubrr_value>>8;
-	UBRRL = ubrr_value;
+    uint16_t divisor = (uint16_t)(F_CPU / (baud_rate * 8UL) - 1UL);
+    UCSRA = (1 << U2X);
+    UCSRB = (1 << TXEN);
+    UCSRC = (1 << URSEL) | (1 << UCSZ0) | (1 << UCSZ1);
+    UBRRH = divisor >> 8;
+    UBRRL = divisor;
 }
 
-
-void UART_sendByte(const unsigned char data)
+static void UART_sendByte(uint8_t value)
 {
-
-	while (!(UCSRA & (1 << UDRE)));{}
-
-
-	UDR = data;
-
+    while (!(UCSRA & (1 << UDRE))) {
+        /* Wait for the transmit buffer. */
+    }
+    UDR = value;
 }
-
-
-unsigned char  numbers[10] = {0x3F,0x06,0x5B,0x4F,0x66,0x6D,0x7D,0x07,0x7F,0x6F};
-
-
-void SevenSeg_Init(void) {
-	    DDRC = 0xFF; // بورت الشاشة الأولى
-	    DDRB = 0xFF; // بورت الشاشة الثانية
-	}
-
-
-
 
 int main(void)
 {
+    ADC_vinit();
+    UART_init(9600);
+    DDRC = 0xff;
+    DDRB = 0xff;
 
-        ADC_vinit();
-        UART_init(9600);
-        SevenSeg_Init();
-
-		unsigned char  ten = 0;
-	    unsigned char  one = 0;
-
-
-
-    while(1)
-    {
-		
-        temperatue=(ADC_u16Read()*0.25);
-
-        UART_sendByte(temperatue);
-
-		 ten = temperatue / 10;
-		 one = temperatue % 10;
-
-		         // عرض الأرقام بشكل "ثابت" (مش محتاج تبديل ولا Delay)
-		 PORTC = numbers[ten]; // العشرات ثابتة على PORTC
-		 PORTB = numbers[one]; // الآحاد ثابتة على PORTD
-
-		
+    for (;;) {
+        uint16_t temperature = ADC_u16Read() / 4U;
+        if (temperature > 99U) {
+            UART_sendByte(INVALID_TEMPERATURE);
+            PORTC = SEGMENT_DASH;
+            PORTB = SEGMENT_DASH;
+        } else {
+            UART_sendByte((uint8_t)temperature);
+            PORTC = segments[temperature / 10U];
+            PORTB = segments[temperature % 10U];
+        }
+        /* Leave enough time for the receiver to update its LCD. */
+        _delay_ms(200);
     }
 }

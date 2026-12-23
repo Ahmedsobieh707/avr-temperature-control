@@ -2,6 +2,16 @@
 
 An ATmega32 temperature-monitoring and control project with separate transmitter and receiver firmware. The transmitter reads an ADC input, displays a value on seven-segment displays and sends it over UART. The receiver displays the received value on an LCD and controls heater/cooler outputs and PWM according to temperature thresholds.
 
+## Architecture
+
+![Source-based system block diagram](architecture.svg)
+
+## Control logic demonstration
+
+![Illustrative control logic animation](control-logic-demo.gif)
+
+The animation illustrates the receiver source logic at five example temperatures. It is a conceptual demonstration, with no AVR emulation or Proteus recording involved.
+
 ## Project files
 
 | Path | Contents |

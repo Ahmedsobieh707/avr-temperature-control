@@ -12,6 +12,8 @@ An ATmega32 temperature-monitoring and control project with separate transmitter
 
 The animation illustrates the receiver source logic at five example temperatures. It is a conceptual demonstration, with no AVR emulation or Proteus recording involved.
 
+[Download the 9-second MP4 demonstration](temperature-control-demo.mp4)
+
 ## Project files
 
 | Path | Contents |

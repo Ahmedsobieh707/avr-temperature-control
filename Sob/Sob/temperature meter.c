@@ -1,196 +1,129 @@
-
+#ifndef F_CPU
 #define F_CPU 16000000UL
+#endif
 #include <avr/io.h>
+#include <stdint.h>
 #include "LCD.h"
-unsigned short temperatue;
 
-void UART_init(unsigned long   baud_rate)
+/* Timer1 runs at F_CPU / 1024. The timeout is approximately one second. */
+#define UART_TIMEOUT_TICKS ((uint16_t)(F_CPU / 1024UL))
+static uint16_t last_rx_tick;
+
+static void UART_init(uint32_t baud_rate)
 {
-	unsigned short   ubrr_value = 0;
-
-	UCSRA = (1<<U2X);
-
-	UCSRB = (1<<RXEN) | (1<<TXEN);
-
-	UCSRC = (1<<URSEL) | (1<<UCSZ0) | (1<<UCSZ1);
-
-	/* Calculate the UBRR register value */
-	ubrr_value = (unsigned short  )(((F_CPU / (baud_rate * 8UL))) - 1);
-
-	/* First 8 bits from the BAUD_PRESCALE inside UBRRL and last 4 bits in UBRRH*/
-	UBRRH = ubrr_value>>8;
-	UBRRL = ubrr_value;
+    uint16_t divisor = (uint16_t)(F_CPU / (baud_rate * 8UL) - 1UL);
+    UCSRA = (1 << U2X);
+    UCSRB = (1 << RXEN);
+    UCSRC = (1 << URSEL) | (1 << UCSZ0) | (1 << UCSZ1);
+    UBRRH = divisor >> 8;
+    UBRRL = divisor;
 }
 
-
-unsigned char UART_recieveByte(void)
+static void timeout_timer_init(void)
 {
-	while (!(UCSRA & (1 << RXC)));
-
-    return UDR;
+    TCCR1A = 0;
+    TCCR1B = 0;
+    TCNT1 = 0;
+    TCCR1B = (1 << CS12) | (1 << CS10);
+    last_rx_tick = TCNT1;
 }
 
-
-void PWM0(unsigned char speed){
-
- ///Fast PWM mode
- TCCR0 |=(1<<WGM00);
- TCCR0 |=(1<<WGM01);
- ///Prescaler 64
- TCCR0 |=(1<<CS00);
- TCCR0 |=(1<<CS01);
- TCCR0 &=~(1<<CS02);
- ///NON inverting mode "OC0"
- TCCR0 |=(1<<COM01);
- TCCR0 &=~(1<<COM00);
-
- ///Max Duty(MAX speed)
- TCNT0=0 ;
- OCR0=speed;
-
- DDRB |=(1<<PB3);
-
+static uint8_t UART_receive(uint8_t *value)
+{
+    uint8_t status;
+    for (;;) {
+        status = UCSRA;
+        if (status & (1 << RXC)) {
+            *value = UDR;
+            if (status & ((1 << FE) | (1 << DOR))) return 0;
+            last_rx_tick = TCNT1;
+            return 1;
+        }
+        if ((uint16_t)(TCNT1 - last_rx_tick) >= UART_TIMEOUT_TICKS) {
+            last_rx_tick = TCNT1;
+            return 0;
+        }
+    }
 }
 
+static void outputs_off(void)
+{
+    PORTA &= ~0x0f;
+    /* Disconnect the PWM compare output and drive its pin low. */
+    TCCR0 = 0;
+    OCR0 = 0;
+    PORTB &= ~(1 << PB3);
+    DDRB |= (1 << PB3);
+}
 
+static void PWM0(uint8_t speed)
+{
+    OCR0 = speed;
+    TCNT0 = 0;
+    TCCR0 = (1 << WGM00) | (1 << WGM01) | (1 << COM01)
+          | (1 << CS01) | (1 << CS00);
+    DDRB |= (1 << PB3);
+}
+
+static void apply_control(uint8_t temperature)
+{
+    uint8_t speed;
+    PORTA &= ~0x0f;
+    if (temperature < 25) {
+        PORTA |= (1 << PA2);
+        speed = 150;
+    } else {
+        PORTA |= (1 << PA0);
+        if (temperature < 30) speed = 25;
+        else if (temperature < 35) speed = 100;
+        else if (temperature < 40) speed = 150;
+        else speed = 250;
+    }
+    PWM0(speed);
+}
+
+static void display_temperature(uint8_t temperature)
+{
+    LCD_movecursor(1, 13);
+    LCD_vSend_char(temperature < 10 ? ' ' : '0' + temperature / 10);
+    LCD_vSend_char('0' + temperature % 10);
+    LCD_vSend_char(0xdf);
+    LCD_vSend_char('c');
+}
 
 int main(void)
 {
-
-
-
-
-
-	UART_init(9600);
-
-	DIO_vsetPINDir('D',0,1);
-	DIO_vsetPINDir('D',1,1);
-	LCD_vInit();
+    uint8_t temperature, last = 0xff, fault = 0;
+    outputs_off();
+    DDRA |= 0x0f;
+    DIO_vsetPINDir('D', 0, 0);
+    UART_init(9600);
+    timeout_timer_init();
+    LCD_vInit();
     LCD_vSend_string("temperature=");
 
-
-
-
-    // 1. Setup PA0, PA1, PA2, PA3 as OUTPUT (Direction Register)
-    // Setting bits 0, 1, 2, 3 in DDRA to 1
-    DDRA |= (1 << PA0) | (1 << PA1) | (1 << PA2) | (1 << PA3);
-
-    // 2. Write LOGIC_LOW to PA0, PA1, PA2, PA3 (Port Register)
-    // Clearing bits 0, 1, 2, 3 in PORTA to 0
-    PORTA &= ~((1 << PA0) | (1 << PA1) | (1 << PA2) | (1 << PA3));
-
-
-
-
-
-    while(1)
-    {
-		
-        temperatue=UART_recieveByte();
-		
-		if(temperatue<10)
-		{
-			LCD_movecursor(1,13);
-			LCD_vSend_char(30);
-			LCD_vSend_char((temperatue%10)+48);
-			LCD_vSend_char(0xDF);
-			LCD_vSend_char('c');
-		}
-		else if( temperatue<100)
-		{
-		LCD_movecursor(1,13);
-		LCD_vSend_char((temperatue/10)+48);
-		LCD_vSend_char((temperatue%10)+48);
-		LCD_vSend_char(0XDF);
-		LCD_vSend_char('c');
-		
-			if(temperatue<20)
-			{
-				DIO_write('D',1,1);
-
-
-			}
-			else if (temperatue>30)
-			{
-				DIO_write('D',0,1);
-			}
-			else
-			{
-				DIO_write('D',0,0);
-				DIO_write('D',1,0);
-			}
-		}		
-		else
-		{
-		
-		}
-		
-
-
-
-
-	         	if (temperatue < 25 ){
-
-	         		PORTA &= ~((1 << PA0) | (1 << PA1)); ///cooler is off
-	         		PORTA |= (1 << PA2);  ///Heater is on
-	         		PORTA &= ~(1 << PA3);
-
-	         		PWM0( 150 );
-
-		        }
-
-				else if (temperatue >= 25 && temperatue < 30)
-				{
-					PORTA |= (1 << PA0);  ///Cooler is on
-					PORTA &= ~(1 << PA1);
-					PORTA &= ~((1 << PA2) | (1 << PA3)); ///heater is off
-					 PWM0( 25);
-				}
-
-				else if (temperatue >= 30 && temperatue < 35)
-				{
-					PORTA |= (1 << PA0);///Cooler is on
-					PORTA &= ~(1 << PA1);
-					PORTA &= ~((1 << PA2) | (1 << PA3)); ///heater is off
-				    PWM0( 100);
-				}
-
-				else if (temperatue >= 35 && temperatue < 40)
-				{
-					PORTA |= (1 << PA0);///Cooler is on
-					PORTA &= ~(1 << PA1);
-					PORTA &= ~((1 << PA2) | (1 << PA3)); ///heater is off
-				    PWM0( 150);
-				}
-
-				else
-				{
-					PORTA |= (1 << PA0);///Cooler is on
-					PORTA &= ~(1 << PA1);
-					PORTA &= ~((1 << PA2) | (1 << PA3)); ///heater is off
-			    	 PWM0( 250);
-				}
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
+    for (;;) {
+        if (!UART_receive(&temperature) || temperature > 99) {
+            outputs_off();
+            if (!fault) {
+                LCD_clearscreen();
+                LCD_vSend_string("Input fault");
+                LCD_movecursor(2, 1);
+                LCD_vSend_string("Outputs off");
+                fault = 1;
+            }
+            continue;
+        }
+        apply_control(temperature);
+        if (fault) {
+            LCD_clearscreen();
+            LCD_vSend_string("temperature=");
+            fault = 0;
+            last = 0xff;
+        }
+        if (temperature != last) {
+            display_temperature(temperature);
+            last = temperature;
+        }
     }
 }

@@ -274,15 +274,19 @@ void write_low_nibble(unsigned char portname,unsigned char value)
 		case 'A':
 		PORTA&=0xf0;
 		PORTA|=value;
+		break;
 		case 'B':
 		PORTB&=0xf0;
 		PORTB|=value;
+		break;
 		case 'C':
 		PORTC&=0xf0;
 		PORTC|=value;
+		break;
 		case 'D':
 		PORTD&=0xf0;
 		PORTD|=value;
+		break;
 	}
 }
 
@@ -294,14 +298,18 @@ void write_high_nibble(unsigned char portname,unsigned char value)
 		case 'A':
 		PORTA&=0x0f;
 		PORTA|=value;
+		break;
 		case 'B':
 		PORTB&=0x0f;
 		PORTB|=value;
+		break;
 		case 'C':
 		PORTC&=0x0f;
 		PORTC|=value;
+		break;
 		case 'D':
 		PORTD&=0x0f;
 		PORTD|=value;
+		break;
 	}
 }

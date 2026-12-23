@@ -7,3 +7,4 @@ build/
 *.workspace
 .vscode/
 .idea/
+node_modules/

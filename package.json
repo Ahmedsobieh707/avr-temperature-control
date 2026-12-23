@@ -1,0 +1,12 @@
+{
+  "name": "avr-temperature-control-tests",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "test": "node test-fixed.cjs",
+    "test:build": "node test-fixed.cjs build"
+  },
+  "dependencies": {
+    "avr8js": "0.21.1"
+  }
+}
